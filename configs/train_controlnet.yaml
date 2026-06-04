@@ -1,0 +1,31 @@
+model:
+  base_model: "stabilityai/stable-diffusion-xl-base-1.0"
+  controlnet_model: null  # null = train from scratch
+  # SDXL natively trains at 1024. Use 512 if your GPU has < 24 GB VRAM.
+  # Rule of thumb: 512 → ~16 GB, 1024 → ~32 GB (with fp16 + grad checkpointing)
+  resolution: 1024
+
+training:
+  output_dir: "./outputs/controlnet_run1"
+  num_train_epochs: 3
+  train_batch_size: 4
+  gradient_accumulation_steps: 4
+  learning_rate: 1.0e-5
+  lr_scheduler: "cosine"
+  lr_warmup_steps: 500
+  mixed_precision: "fp16"
+  gradient_checkpointing: true
+  max_train_steps: 10000
+  save_steps: 1000
+  log_wandb: false
+  seed: 42
+
+data:
+  dataset_name: "fusing/fill50k"   # default test dataset
+  conditioning_type: "canny"        # canny | hed | depth
+  num_workers: 4
+
+sampling:
+  num_inference_steps: 20
+  guidance_scale: 7.5
+  num_sample_images: 4

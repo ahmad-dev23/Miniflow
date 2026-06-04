@@ -1,0 +1,61 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+env/
+miniflow-env/
+
+# Conda
+.conda/
+
+# Model weights and large outputs — never commit these to git
+# Share LoRA files separately (they are small) but not the full checkpoints
+outputs/
+*.pt
+*.pth
+*.safetensors
+*.ckpt
+*.bin
+*.onnx
+
+# HuggingFace cache (can be tens of GB)
+.cache/
+~/.cache/huggingface/
+
+# W&B
+wandb/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# Secrets
+.env
+*.env.*
+
+# Logs
+*.log
+logs/
+
+# Test artifacts
+outputs/data_check/
+outputs/schedule_comparison.png

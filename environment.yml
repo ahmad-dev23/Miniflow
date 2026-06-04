@@ -1,0 +1,31 @@
+name: miniflow
+channels:
+  - pytorch
+  - nvidia
+  - conda-forge
+  - defaults
+
+dependencies:
+  - python=3.11
+  - conda-forge::numpy
+  - conda-forge::scipy
+  - pip
+
+  - pip:
+    - torch==2.1.0
+    - torchvision==0.16.0
+    - diffusers==0.27.0
+    - transformers==4.38.0
+    - accelerate==0.27.0
+    - xformers==0.0.23  # optional — remove if install fails on your platform
+    - opencv-python==4.9.0.80
+    - Pillow==10.2.0
+    - einops==0.7.0
+    - tqdm==4.66.0
+    - wandb==0.16.0
+    - omegaconf==2.3.0
+    - clean-fid==0.1.35
+    - open-clip-torch==2.24.0
+    - webdataset==0.2.86
+    - datasets==2.17.0
+    - huggingface-hub==0.20.0
