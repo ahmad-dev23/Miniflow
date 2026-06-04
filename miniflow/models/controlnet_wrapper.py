@@ -12,8 +12,8 @@ with a trainer that demonstrates deep understanding of:
 Model loading is LAZY — nothing is downloaded or instantiated at import time.
 Call trainer.setup() or trainer.train() to trigger model loading.
 
-Base model: stabilityai/stable-diffusion-xl-base-1.0  (SDXL)
-Fallback:   runwayml/stable-diffusion-v1-5            (SD1.5, legacy)
+Base model: runwayml/stable-diffusion-v1-5            (SD1.5)
+Fallback:   stabilityai/stable-diffusion-xl-base-1.0  (SDXL, needs >16GB VRAM)
 
 SDXL vs SD1.5 differences handled here:
   • SDXL uses TWO text encoders (CLIP-L + CLIP-G) → 2048-dim cross-attention
@@ -120,7 +120,10 @@ class ControlNetTrainer:
         # It defines the latent coordinate system that all SD-family models share.
         # Unfreezing it would corrupt this coordinate system and invalidate
         # everything the UNet has learned. Always frozen.
-        self.vae = AutoencoderKL.from_pretrained(base, subfolder="vae")
+        mixed_precision = getattr(self.config.training, "mixed_precision", "fp16")
+        torch_dtype = torch.float16 if (self.device.type == "cuda" and mixed_precision == "fp16") else torch.float32
+
+        self.vae = AutoencoderKL.from_pretrained(base, subfolder="vae", torch_dtype=torch_dtype)
         self.vae.requires_grad_(False)
         self.vae.to(self.device)
 
@@ -132,7 +135,7 @@ class ControlNetTrainer:
         #        UNet's added_cond_kwargs (style/global conditioning).
         # Both are frozen — they define the text embedding coordinate system.
         self.tokenizer    = CLIPTokenizer.from_pretrained(base, subfolder="tokenizer")
-        self.text_encoder = CLIPTextModel.from_pretrained(base, subfolder="text_encoder")
+        self.text_encoder = CLIPTextModel.from_pretrained(base, subfolder="text_encoder", torch_dtype=torch_dtype)
         self.text_encoder.requires_grad_(False)
         self.text_encoder.to(self.device)
 
@@ -140,7 +143,7 @@ class ControlNetTrainer:
             from transformers import CLIPTextModelWithProjection
             self.tokenizer_2    = CLIPTokenizer.from_pretrained(base, subfolder="tokenizer_2")
             self.text_encoder_2 = CLIPTextModelWithProjection.from_pretrained(
-                base, subfolder="text_encoder_2"
+                base, subfolder="text_encoder_2", torch_dtype=torch_dtype
             )
             self.text_encoder_2.requires_grad_(False)
             self.text_encoder_2.to(self.device)
@@ -151,7 +154,7 @@ class ControlNetTrainer:
         # it via skip connections. The UNet weights are frozen; only the
         # residuals it receives change. This is the key insight that makes
         # ControlNet so parameter-efficient.
-        self.unet = UNet2DConditionModel.from_pretrained(base, subfolder="unet")
+        self.unet = UNet2DConditionModel.from_pretrained(base, subfolder="unet", torch_dtype=torch_dtype)
         self.unet.requires_grad_(False)
         self.unet.to(self.device)
 
@@ -172,7 +175,7 @@ class ControlNetTrainer:
         # corrupt the UNet and training would take much longer to stabilize.
         if self.config.model.controlnet_model is not None:
             self.controlnet = ControlNetModel.from_pretrained(
-                self.config.model.controlnet_model
+                self.config.model.controlnet_model, torch_dtype=torch_dtype
             )
         else:
             self.controlnet = ControlNetModel.from_unet(self.unet)
@@ -296,7 +299,8 @@ class ControlNetTrainer:
         Returns:
             latents: (B, 4, H/8, W/8) float tensor
         """
-        posterior = self.vae.encode(images.to(self.device)).latent_dist
+        dtype = next(self.vae.parameters()).dtype
+        posterior = self.vae.encode(images.to(self.device, dtype=dtype)).latent_dist
         latents   = posterior.sample()
         latents   = latents * self.vae.config.scaling_factor
         return latents
@@ -484,7 +488,7 @@ class ControlNetTrainer:
         from torch.utils.data import DataLoader
         from tqdm import tqdm
 
-        from miniflow.data.dataset import Fill50kDataset
+        from miniflow.data.dataset import Fill50kDataset, LocalImageDataset
         from miniflow.utils import seed_everything
 
         self.setup()
@@ -495,11 +499,20 @@ class ControlNetTrainer:
         out_dir.mkdir(parents=True, exist_ok=True)
 
         # Build dataset and dataloader
-        dataset = Fill50kDataset(
-            split="train",
-            conditioning_type=self.config.data.conditioning_type,
-            target_size=self.config.model.resolution,
-        )
+        # If image_dir is set in config, use local images (e.g. IKEA), else use Fill50k
+        image_dir = getattr(self.config.data, "image_dir", None)
+        if image_dir:
+            dataset = LocalImageDataset(
+                image_dir=image_dir,
+                conditioning_type=self.config.data.conditioning_type,
+                target_size=self.config.model.resolution,
+            )
+        else:
+            dataset = Fill50kDataset(
+                split="train",
+                conditioning_type=self.config.data.conditioning_type,
+                target_size=self.config.model.resolution,
+            )
         loader = DataLoader(
             dataset,
             batch_size=cfg.train_batch_size,
@@ -509,9 +522,9 @@ class ControlNetTrainer:
         )
 
         # Mixed precision context — on MPS/CPU falls back to float32 safely
-        amp_dtype  = torch.float16 if cfg.mixed_precision == "fp16" else torch.bfloat16
+        amp_dtype  = torch.bfloat16 if cfg.mixed_precision == "fp16" else torch.bfloat16
         use_amp    = self.device.type == "cuda" and cfg.mixed_precision != "no"
-        scaler     = torch.cuda.amp.GradScaler() if use_amp else None
+        scaler     = torch.amp.GradScaler('cuda') if use_amp else None
 
         if cfg.gradient_checkpointing:
             # Trades compute for memory: recomputes activations on backward pass
@@ -700,11 +713,13 @@ class ControlNetTrainer:
         prompts = ["a blue circle with a red background"] * cfg.num_sample_images
         import numpy as np
         import torch
+        torch_dtype = torch.float16 if self.device.type == "cuda" else torch.float32
         dummy_cond = torch.zeros(
             cfg.num_sample_images, 3,
             self.config.model.resolution,
             self.config.model.resolution,
             device=self.device,
+            dtype=torch_dtype,
         )
 
         with torch.no_grad():

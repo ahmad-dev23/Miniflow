@@ -64,9 +64,9 @@ class Fill50kDataset(Dataset):
         # Streaming mode: samples are individual HTTP calls, no full download.
         # Convert the IterableDataset to a list only up to max_samples so we
         # can use integer indexing (required by DataLoader with num_workers>0).
-        raw = load_dataset("fusing/fill50k", split=split, streaming=True)
-        limit = max_samples if max_samples is not None else 50_000
-        self._data = list(raw.take(limit))
+        raw = load_dataset("HighCWu/fill50k", split=split)
+        limit = max_samples if max_samples is not None else 1000
+        self._data = list(raw.select(range(min(limit, len(raw)))))
 
     def __len__(self) -> int:
         return len(self._data)
